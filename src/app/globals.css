@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-serif: var(--font-cormorant), Georgia, serif;
+  --font-sans: var(--font-dm-sans), system-ui, -apple-system, sans-serif;
+
+  --color-obsidian: #0E1714;
+  --color-emerald-deep: #14261E;
+  --color-emerald-rich: #1D3B2F;
+  --color-champagne: #C8A46B;
+  --color-champagne-light: #DFC496;
+  --color-champagne-dark: #A68249;
+  --color-ivory: #FDFBF7;
+  --color-sand: #F4EFE6;
+  --color-sand-dark: #E8DFD1;
+  --color-ink: #1C201E;
+  --color-muted: #666B66;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #FDFBF7;
+    color: #1C201E;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #FDFBF7;
+    color: #1C201E;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-serif);
+  }
+}
+
+/* Smooth luxury scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #F4EFE6;
+}
+::-webkit-scrollbar-thumb {
+  background: #C8A46B;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #A68249;
+}
+
+/* Keyframe animations */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fade-up-delay {
+  animation: fadeUp 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.gold-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #C8A46B, transparent);
+}
+
+/* Print layout for QR code PDF print sheets */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+  .print-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 24px !important;
+  }
+  .print-card {
+    break-inside: avoid;
+    border: 1px solid #C8A46B !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Luxury dark glassmorphism surface (Guest Login Portal) */
+.glass-card {
+  background: linear-gradient(
+    160deg,
+    rgba(26, 25, 30, 0.58) 0%,
+    rgba(13, 13, 16, 0.76) 100%
+  );
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid rgba(201, 169, 110, 0.24);
+  box-shadow:
+    0 28px 72px -18px rgba(0, 0, 0, 0.82),
+    0 1px 0 0 rgba(245, 240, 232, 0.1) inset,
+    0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+}
+
+.glass-card-sheen {
+  position: relative;
+}
+.glass-card-sheen::before {
+  content: "";
+  position: absolute;
+  inset: 0 2rem auto 2rem;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(215, 188, 135, 0.55) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+@keyframes login-hero-settle {
+  from {
+    opacity: 0.85;
+    transform: scale(1.05);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-login-card {
+    animation: fadeUp 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+  }
+  .animate-login-swap {
+    animation: fadeUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .animate-login-hero {
+    animation: login-hero-settle 1.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+/* Dark autofill styling on login inputs */
+.login-dark-input:-webkit-autofill,
+.login-dark-input:-webkit-autofill:hover,
+.login-dark-input:-webkit-autofill:focus,
+.login-dark-input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 40px #141418 inset !important;
+  -webkit-text-fill-color: #f5f0e8 !important;
+  caret-color: #f5f0e8;
+  transition: background-color 5000s ease-in-out 0s;
+}

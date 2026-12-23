@@ -1,0 +1,38 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# local dev runtime data & uploads
+/data/
+/public/uploads/
+
+# env files
+.env
+.env*.local
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# android build artifacts & signing keystore
+/android-admin-app/build/
+/android-admin-app/*.keystore
+/android-admin-app/dist/
+
+# firebase local cache
+/.firebase/
+firebase-debug.log
+firestore-debug.log

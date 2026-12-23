@@ -1,0 +1,871 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Golden Bird Hotel Pushpak
+// ===============================================================
+//
+// NOTE: Prototype Security Rules — review, test in the Firebase
+// Emulator Suite, and harden before production rollout.
+//
+// Collection: users/{uid}
+//   - id: string (optional, immutable, must equal uid if present)
+//   - email: string (required, immutable for self-update, valid email, <= 254 chars)
+//   - fullName: string (required, 2..120 chars)
+//   - phone: string | null (optional, 7..20 chars)
+//   - avatarUrl: string | null (optional, valid media URL, <= 500 chars)
+//   - role: 'customer' | 'staff' | 'admin' | 'super_admin' (required, immutable for self-update; self-create restricted to 'customer')
+//   - isActive: bool (required, immutable for self-update; self-create restricted to true)
+//   - createdAt: timestamp | ISO-8601 string (required, immutable)
+//   - updatedAt: timestamp | ISO-8601 string (required)
+//
+// Collection: rooms/{roomId}
+//   - id: string (optional, immutable, must equal roomId if present)
+//   - slug: string (required, 2..160 chars)
+//   - roomNumber: string (required, 1..20 chars)
+//   - name: string (required, 3..120 chars)
+//   - category: 'Deluxe' | 'Superior' | 'Executive' | 'Suite' | 'Royal Suite' | 'Family' (required)
+//   - shortDescription: string (required, 10..240 chars)
+//   - description: string (required, 20..3000 chars)
+//   - pricePerNight: number (required, > 0 and <= 500000)
+//   - maxOccupancy: int (required, 1..16)
+//   - bedType: string (required, 2..80 chars)
+//   - sizeSqft: int (required, 100..10000)
+//   - floor: int (required, 0..100)
+//   - viewType: string (required, 1..100 chars)
+//   - amenities: list (required, <= 30 items)
+//   - isAvailable: bool (required)
+//   - isFeatured: bool (required)
+//   - isArchived: bool (required)
+//   - rating: number (required, 0..5)
+//   - reviewCount: int (required, >= 0 and <= 1000000)
+//   - images: list (required, <= 20 items)
+//   - createdAt: timestamp | ISO-8601 string (required, immutable)
+//   - updatedAt: timestamp | ISO-8601 string (required)
+//
+// Collection: bookings/{bookingId}
+//   - Written server-side via Firebase Admin SDK (except admin/super_admin).
+//   - id: string (optional, immutable, must equal bookingId if present)
+//   - bookingReference: string (required, immutable, 3..60 chars)
+//   - roomId: string (required, 1..128 chars)
+//   - roomName: string (required, 1..120 chars)
+//   - roomNumber: string (required, 1..20 chars)
+//   - roomImage: string | null (optional, valid media URL, <= 500 chars)
+//   - userId: string | null (optional, 1..128 chars)
+//   - guestName: string (required, 2..120 chars)
+//   - guestEmail: string (required, valid email, <= 254 chars)
+//   - guestPhone: string (required, 7..20 chars)
+//   - checkIn: string YYYY-MM-DD (required)
+//   - checkOut: string YYYY-MM-DD (required)
+//   - guests: int (required, 1..16)
+//   - nights: int (required, 1..365)
+//   - pricePerNight: number (required, > 0 and <= 500000)
+//   - subtotal: number (required, >= 0 and <= 50000000)
+//   - taxAmount: number (required, >= 0 and <= 50000000)
+//   - discountAmount: number (required, >= 0 and <= subtotal)
+//   - totalAmount: number (required, >= 0 and <= 50000000)
+//   - couponCode: string | null (optional, 1..40 chars)
+//   - specialRequests: string | null (optional, 0..600 chars)
+//   - status: 'pending'|'confirmed'|'checked_in'|'checked_out'|'cancellation_requested'|'cancelled'|'rejected' (required)
+//   - paymentStatus: 'pending'|'authorized'|'paid'|'failed'|'refunded'|'partially_refunded'|'cash_on_delivery'|'pay_at_hotel' (required)
+//   - paymentMethod: 'razorpay'|'cash'|'pay_at_hotel'|'card_at_desk' (required)
+//   - cancellationReason: string | null (optional, 0..500 chars)
+//   - accessTokenHash: string | null (optional, immutable, 0..256 chars)
+//   - createdAt: timestamp | ISO-8601 string (required, immutable)
+//   - updatedAt: timestamp | ISO-8601 string (required)
+//
+// Collection: tables/{tableId}
+//   - id: string (optional, immutable, must equal tableId if present)
+//   - tableNumber: string (required, 1..20 chars)
+//   - name: string (required, 2..100 chars)
+//   - capacity: int (required, 1..30)
+//   - section: string (required, 2..80 chars)
+//   - isActive: bool (required)
+//   - createdAt: timestamp | ISO-8601 string (required, immutable)
+//   - updatedAt: timestamp | ISO-8601 string (required)
+//
+// Collection: qrCodes/{qrId}
+//   - Opaque tokens NEVER publicly readable; verified server-side only.
+//   - id: string (optional, immutable, must equal qrId if present)
+//   - token: string (required, immutable on update, 16..256 chars)
+//   - targetType: 'room' | 'table' (required)
+//   - roomId: string | null (optional, 1..128 chars)
+//   - tableId: string | null (optional, 1..128 chars)
+//   - label: string (required, 1..120 chars)
+//   - locationCode: string (required, 1..40 chars)
+//   - isActive: bool (required)
+//   - scanCount: int (required, >= 0 and <= 100000000)
+//   - lastScannedAt: timestamp | ISO-8601 string | null (optional)
+//   - createdAt: timestamp | ISO-8601 string (required, immutable)
+//   - updatedAt: timestamp | ISO-8601 string (required)
+//
+// Collection: categories/{catId}
+//   - id: string (optional, immutable, must equal catId if present)
+//   - name: string (required, 2..100 chars)
+//   - slug: string (required, 2..120 chars)
+//   - description: string (required, 0..500 chars)
+//   - imageUrl: string | null (optional, valid media URL, <= 500 chars)
+//   - sortOrder: int (required, 0..10000)
+//   - isActive: bool (required)
+//
+// Collection: foodItems/{itemId}
+//   - id: string (optional, immutable, must equal itemId if present)
+//   - categoryId: string (required, 1..128 chars)
+//   - categoryName: string | null (optional, 0..100 chars)
+//   - slug: string (required, 2..160 chars)
+//   - name: string (required, 2..120 chars)
+//   - shortDescription: string (required, 6..240 chars)
+//   - description: string (required, 12..2000 chars)
+//   - price: number (required, > 0 and <= 100000)
+//   - isVeg: bool (required)
+//   - isAvailable: bool (required)
+//   - isPopular: bool (required)
+//   - isRecommended: bool (required)
+//   - spiceLevel: 'mild' | 'medium' | 'spicy' (required)
+//   - preparationTimeMins: int (required, 1..180)
+//   - calories: int | null (optional, 0..5000)
+//   - allergens: list (required, <= 20 items)
+//   - ingredients: list (required, <= 40 items)
+//   - rating: number (required, 0..5)
+//   - reviewCount: int (required, >= 0 and <= 1000000)
+//   - images: list (required, <= 10 items)
+//   - createdAt: timestamp | ISO-8601 string (required, immutable)
+//   - updatedAt: timestamp | ISO-8601 string (required)
+//
+// Collection: coupons/{couponId}
+//   - Validated server-side only; read/write restricted to admin/super_admin.
+//   - id: string (optional, immutable, must equal couponId if present)
+//   - code: string (required, immutable on update, 2..40 chars)
+//   - description: string (required, 0..300 chars)
+//   - discountType: 'percentage' | 'fixed' (required)
+//   - discountValue: number (required, percentage: > 0..100, fixed: > 0..100000)
+//   - minOrderAmount: number (required, >= 0 and <= 1000000)
+//   - maxDiscountAmount: number | null (optional, > 0 and <= 1000000)
+//   - appliesTo: 'all' | 'room' | 'food' (required)
+//   - usageLimit: int | null (optional, >= 1 and <= 10000000)
+//   - usageCount: int (required, >= 0 and <= 10000000)
+//   - validFrom: timestamp | ISO-8601 string (required)
+//   - validUntil: timestamp | ISO-8601 string (required)
+//   - isActive: bool (required)
+//
+// Collection: orders/{orderId}
+//   - Read by owner (userId == request.auth.uid) or staff/admin/super_admin.
+//   - ALL client writes DENIED (created, price-validated, and status-updated server-side via API / Admin SDK).
+//
+// Collection: statusHistory/{historyId}
+//   - Read by staff/admin/super_admin.
+//   - ALL client writes DENIED (immutable server-side audit log).
+//
+// Collection: payments/{paymentId}
+//   - Read by staff/admin/super_admin.
+//   - ALL client writes DENIED (written server-side via verified Razorpay webhook / Admin SDK).
+//
+// Collection: reviews/{reviewId}
+//   - id: string (optional, immutable, must equal reviewId if present)
+//   - userId: string | null (required on client create to equal request.auth.uid; immutable on update)
+//   - guestName: string (required, 2..120 chars)
+//   - guestTitle: string (required, 0..80 chars)
+//   - rating: number (required, whole number 1..5)
+//   - comment: string (required, 10..1500 chars)
+//   - targetType: 'hotel' | 'room' | 'food' (required)
+//   - targetId: string | null (optional, 1..128 chars)
+//   - isPublished: bool (required; must be false on non-admin client create for moderation)
+//   - createdAt: timestamp | ISO-8601 string (required, immutable; must be recent if timestamp on non-admin create)
+//
+// Collection: gallery/{imageId}
+//   - id: string (optional, immutable, must equal imageId if present)
+//   - title: string (required, 2..120 chars)
+//   - category: 'Hotel' | 'Rooms' | 'Dining' | 'Pool & Spa' | 'Events' (required)
+//   - url: string (required, valid media URL, <= 500 chars)
+//   - altText: string (required, 0..200 chars)
+//   - sortOrder: int (required, 0..10000)
+//   - isFeatured: bool (required)
+//   - createdAt: timestamp | ISO-8601 string (required, immutable)
+//
+// Collection: notifications/{notifId}
+//   - Read/update (mark isRead = true ONLY) by recipientUserId == request.auth.uid
+//     OR (isAdminAlert == true && isStaffOrAdmin()).
+//   - Client create/delete DENIED.
+//   - Fields: id (optional), recipientUserId, isAdminAlert, type, title, message,
+//     entityType, entityId, isRead, channel, deliveryStatus, createdAt.
+//
+// Collection: settings/{docId}
+//   - Doc 'hotel': public read; write only by admin/super_admin.
+//   - Other docs: read only by admin/super_admin; write denied.
+//   - Fields for 'hotel': hotelName, taxRateRooms (0..50), taxRateFood (0..50),
+//     serviceChargePercent (0..30), deliveryFee (0..1000), freeDeliveryThreshold (0..100000),
+//     cashPaymentEnabled (bool), onlinePaymentEnabled (bool), updatedAt.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Auth & RBAC Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAuthenticated() {
+      return isSignedIn();
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function getUserDoc() {
+      return get(userDocPath());
+    }
+
+    // Derives authority from trusted custom claims (when active) OR the
+    // server/admin-protected users/{uid} document. Deactivated users
+    // (isActive == false) are always rejected even if holding stale claims.
+    function hasRole(roles) {
+      return isSignedIn() && (
+        ('role' in request.auth.token &&
+          request.auth.token.role in roles &&
+          (!exists(userDocPath()) || getUserDoc().data.isActive == true)) ||
+        (exists(userDocPath()) &&
+          getUserDoc().data.isActive == true &&
+          getUserDoc().data.role in roles)
+      );
+    }
+
+    function isSuperAdmin() {
+      return hasRole(['super_admin']);
+    }
+
+    function isAdmin() {
+      return hasRole(['admin', 'super_admin']);
+    }
+
+    function isStaffOrAdmin() {
+      return hasRole(['staff', 'admin', 'super_admin']);
+    }
+
+    // ===============================================================
+    // Generic Schema & Validation Helper Functions
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidOptionalId(data, docId) {
+      return !('id' in data) || (data.id is string && data.id == docId);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidOptionalInt(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidMediaUrl(url) {
+      return url is string &&
+        url.size() >= 1 &&
+        url.size() <= 500 &&
+        (
+          url.matches("^https://[^\\s]+$") ||
+          url.matches("^http://[^\\s]+$") ||
+          (url.matches("^/(images|uploads)/[a-zA-Z0-9._/-]+$") && !url.matches(".*\\.\\..*"))
+        );
+    }
+
+    function isValidOptionalMediaUrl(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidMediaUrl(data[field]);
+    }
+
+    function isValidShortDate(dateStr) {
+      return dateStr is string &&
+        dateStr.size() == 10 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 10 &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?$");
+    }
+
+    function isValidDateOrTimestamp(val) {
+      return (val is timestamp) || isValidDateString(val);
+    }
+
+    function isValidOptionalDateOrTimestamp(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidDateOrTimestamp(data[field]);
+    }
+
+    function isRecent(time) {
+      return time is timestamp &&
+        time > request.time - duration.value(5, 'm') &&
+        time <= request.time + duration.value(1, 'm');
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      return hasOnlyAllowedFields([
+          'id', 'email', 'fullName', 'phone', 'avatarUrl',
+          'role', 'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['email', 'fullName', 'role', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidOptionalId(data, uid) &&
+        isValidEmail(data.email) &&
+        isValidString(data.fullName, 2, 120) &&
+        isValidOptionalString(data, 'phone', 7, 20) &&
+        isValidOptionalMediaUrl(data, 'avatarUrl') &&
+        data.role in ['customer', 'staff', 'admin', 'super_admin'] &&
+        data.isActive is bool &&
+        isValidDateOrTimestamp(data.createdAt) &&
+        isValidDateOrTimestamp(data.updatedAt);
+    }
+
+    function isValidRoom(data, roomId) {
+      return hasOnlyAllowedFields([
+          'id', 'slug', 'roomNumber', 'name', 'category',
+          'shortDescription', 'description', 'pricePerNight',
+          'maxOccupancy', 'bedType', 'sizeSqft', 'floor',
+          'viewType', 'amenities', 'isAvailable', 'isFeatured',
+          'isArchived', 'rating', 'reviewCount', 'images',
+          'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'slug', 'roomNumber', 'name', 'category',
+          'shortDescription', 'description', 'pricePerNight',
+          'maxOccupancy', 'bedType', 'sizeSqft', 'floor',
+          'viewType', 'amenities', 'isAvailable', 'isFeatured',
+          'isArchived', 'rating', 'reviewCount', 'images',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalId(data, roomId) &&
+        isValidString(data.slug, 2, 160) &&
+        isValidString(data.roomNumber, 1, 20) &&
+        isValidString(data.name, 3, 120) &&
+        data.category in ['Deluxe', 'Superior', 'Executive', 'Suite', 'Royal Suite', 'Family'] &&
+        isValidString(data.shortDescription, 10, 240) &&
+        isValidString(data.description, 20, 3000) &&
+        data.pricePerNight is number && data.pricePerNight > 0 && data.pricePerNight <= 500000 &&
+        data.maxOccupancy is int && data.maxOccupancy >= 1 && data.maxOccupancy <= 16 &&
+        isValidString(data.bedType, 2, 80) &&
+        data.sizeSqft is int && data.sizeSqft >= 100 && data.sizeSqft <= 10000 &&
+        data.floor is int && data.floor >= 0 && data.floor <= 100 &&
+        isValidString(data.viewType, 1, 100) &&
+        isValidList(data.amenities, 30) &&
+        data.isAvailable is bool &&
+        data.isFeatured is bool &&
+        data.isArchived is bool &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 1000000 &&
+        isValidList(data.images, 20) &&
+        isValidDateOrTimestamp(data.createdAt) &&
+        isValidDateOrTimestamp(data.updatedAt);
+    }
+
+    function isValidBooking(data, bookingId) {
+      return hasOnlyAllowedFields([
+          'id', 'bookingReference', 'roomId', 'roomName', 'roomNumber',
+          'roomImage', 'userId', 'guestName', 'guestEmail', 'guestPhone',
+          'checkIn', 'checkOut', 'guests', 'nights', 'pricePerNight',
+          'subtotal', 'taxAmount', 'discountAmount', 'totalAmount',
+          'couponCode', 'specialRequests', 'status', 'paymentStatus',
+          'paymentMethod', 'cancellationReason', 'accessTokenHash',
+          'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'bookingReference', 'roomId', 'roomName', 'roomNumber',
+          'guestName', 'guestEmail', 'guestPhone', 'checkIn', 'checkOut',
+          'guests', 'nights', 'pricePerNight', 'subtotal', 'taxAmount',
+          'discountAmount', 'totalAmount', 'status', 'paymentStatus',
+          'paymentMethod', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalId(data, bookingId) &&
+        isValidString(data.bookingReference, 3, 60) &&
+        isValidString(data.roomId, 1, 128) &&
+        isValidString(data.roomName, 1, 120) &&
+        isValidString(data.roomNumber, 1, 20) &&
+        isValidOptionalMediaUrl(data, 'roomImage') &&
+        isValidOptionalString(data, 'userId', 1, 128) &&
+        isValidString(data.guestName, 2, 120) &&
+        isValidEmail(data.guestEmail) &&
+        isValidString(data.guestPhone, 7, 20) &&
+        isValidShortDate(data.checkIn) &&
+        isValidShortDate(data.checkOut) &&
+        data.guests is int && data.guests >= 1 && data.guests <= 16 &&
+        data.nights is int && data.nights >= 1 && data.nights <= 365 &&
+        data.pricePerNight is number && data.pricePerNight > 0 && data.pricePerNight <= 500000 &&
+        data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 50000000 &&
+        data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 50000000 &&
+        data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= data.subtotal &&
+        data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 50000000 &&
+        isValidOptionalString(data, 'couponCode', 1, 40) &&
+        isValidOptionalString(data, 'specialRequests', 0, 600) &&
+        data.status in [
+          'pending', 'confirmed', 'checked_in', 'checked_out',
+          'cancellation_requested', 'cancelled', 'rejected'
+        ] &&
+        data.paymentStatus in [
+          'pending', 'authorized', 'paid', 'failed', 'refunded',
+          'partially_refunded', 'cash_on_delivery', 'pay_at_hotel'
+        ] &&
+        data.paymentMethod in ['razorpay', 'cash', 'pay_at_hotel', 'card_at_desk'] &&
+        isValidOptionalString(data, 'cancellationReason', 0, 500) &&
+        isValidOptionalString(data, 'accessTokenHash', 0, 256) &&
+        isValidDateOrTimestamp(data.createdAt) &&
+        isValidDateOrTimestamp(data.updatedAt);
+    }
+
+    function isValidTable(data, tableId) {
+      return hasOnlyAllowedFields([
+          'id', 'tableNumber', 'name', 'capacity', 'section',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'tableNumber', 'name', 'capacity', 'section',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalId(data, tableId) &&
+        isValidString(data.tableNumber, 1, 20) &&
+        isValidString(data.name, 2, 100) &&
+        data.capacity is int && data.capacity >= 1 && data.capacity <= 30 &&
+        isValidString(data.section, 2, 80) &&
+        data.isActive is bool &&
+        isValidDateOrTimestamp(data.createdAt) &&
+        isValidDateOrTimestamp(data.updatedAt);
+    }
+
+    function isValidQrCode(data, qrId) {
+      return hasOnlyAllowedFields([
+          'id', 'token', 'targetType', 'roomId', 'tableId',
+          'label', 'locationCode', 'isActive', 'scanCount',
+          'lastScannedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'token', 'targetType', 'label', 'locationCode',
+          'isActive', 'scanCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalId(data, qrId) &&
+        isValidString(data.token, 16, 256) &&
+        data.targetType in ['room', 'table'] &&
+        isValidOptionalString(data, 'roomId', 1, 128) &&
+        isValidOptionalString(data, 'tableId', 1, 128) &&
+        isValidString(data.label, 1, 120) &&
+        isValidString(data.locationCode, 1, 40) &&
+        data.isActive is bool &&
+        data.scanCount is int && data.scanCount >= 0 && data.scanCount <= 100000000 &&
+        isValidOptionalDateOrTimestamp(data, 'lastScannedAt') &&
+        isValidDateOrTimestamp(data.createdAt) &&
+        isValidDateOrTimestamp(data.updatedAt);
+    }
+
+    function isValidCategory(data, catId) {
+      return hasOnlyAllowedFields([
+          'id', 'name', 'slug', 'description', 'imageUrl', 'sortOrder', 'isActive'
+        ]) &&
+        hasRequiredFields(['name', 'slug', 'description', 'sortOrder', 'isActive']) &&
+        isValidOptionalId(data, catId) &&
+        isValidString(data.name, 2, 100) &&
+        isValidString(data.slug, 2, 120) &&
+        isValidString(data.description, 0, 500) &&
+        isValidOptionalMediaUrl(data, 'imageUrl') &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+        data.isActive is bool;
+    }
+
+    function isValidFoodItem(data, itemId) {
+      return hasOnlyAllowedFields([
+          'id', 'categoryId', 'categoryName', 'slug', 'name',
+          'shortDescription', 'description', 'price', 'isVeg',
+          'isAvailable', 'isPopular', 'isRecommended', 'spiceLevel',
+          'preparationTimeMins', 'calories', 'allergens', 'ingredients',
+          'rating', 'reviewCount', 'images', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'categoryId', 'slug', 'name', 'shortDescription', 'description',
+          'price', 'isVeg', 'isAvailable', 'isPopular', 'isRecommended',
+          'spiceLevel', 'preparationTimeMins', 'allergens', 'ingredients',
+          'rating', 'reviewCount', 'images', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalId(data, itemId) &&
+        isValidString(data.categoryId, 1, 128) &&
+        isValidOptionalString(data, 'categoryName', 0, 100) &&
+        isValidString(data.slug, 2, 160) &&
+        isValidString(data.name, 2, 120) &&
+        isValidString(data.shortDescription, 6, 240) &&
+        isValidString(data.description, 12, 2000) &&
+        data.price is number && data.price > 0 && data.price <= 100000 &&
+        data.isVeg is bool &&
+        data.isAvailable is bool &&
+        data.isPopular is bool &&
+        data.isRecommended is bool &&
+        data.spiceLevel in ['mild', 'medium', 'spicy'] &&
+        data.preparationTimeMins is int && data.preparationTimeMins >= 1 && data.preparationTimeMins <= 180 &&
+        isValidOptionalInt(data, 'calories', 0, 5000) &&
+        isValidList(data.allergens, 20) &&
+        isValidList(data.ingredients, 40) &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 1000000 &&
+        isValidList(data.images, 10) &&
+        isValidDateOrTimestamp(data.createdAt) &&
+        isValidDateOrTimestamp(data.updatedAt);
+    }
+
+    function isValidCoupon(data, couponId) {
+      return hasOnlyAllowedFields([
+          'id', 'code', 'description', 'discountType', 'discountValue',
+          'minOrderAmount', 'maxDiscountAmount', 'appliesTo',
+          'usageLimit', 'usageCount', 'validFrom', 'validUntil', 'isActive'
+        ]) &&
+        hasRequiredFields([
+          'code', 'description', 'discountType', 'discountValue',
+          'minOrderAmount', 'appliesTo', 'usageCount',
+          'validFrom', 'validUntil', 'isActive'
+        ]) &&
+        isValidOptionalId(data, couponId) &&
+        isValidString(data.code, 2, 40) &&
+        isValidString(data.description, 0, 300) &&
+        data.discountType in ['percentage', 'fixed'] &&
+        data.discountValue is number &&
+        data.discountValue > 0 &&
+        ((data.discountType == 'percentage' && data.discountValue <= 100) ||
+          (data.discountType == 'fixed' && data.discountValue <= 100000)) &&
+        data.minOrderAmount is number && data.minOrderAmount >= 0 && data.minOrderAmount <= 1000000 &&
+        isValidOptionalNumber(data, 'maxDiscountAmount', 1, 1000000) &&
+        data.appliesTo in ['all', 'room', 'food'] &&
+        isValidOptionalInt(data, 'usageLimit', 1, 10000000) &&
+        data.usageCount is int && data.usageCount >= 0 && data.usageCount <= 10000000 &&
+        isValidDateOrTimestamp(data.validFrom) &&
+        isValidDateOrTimestamp(data.validUntil) &&
+        data.isActive is bool;
+    }
+
+    function isValidReview(data, reviewId) {
+      return hasOnlyAllowedFields([
+          'id', 'userId', 'guestName', 'guestTitle', 'rating',
+          'comment', 'targetType', 'targetId', 'isPublished', 'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'userId', 'guestName', 'guestTitle', 'rating',
+          'comment', 'targetType', 'isPublished', 'createdAt'
+        ]) &&
+        isValidOptionalId(data, reviewId) &&
+        isValidOptionalString(data, 'userId', 1, 128) &&
+        isValidString(data.guestName, 2, 120) &&
+        isValidString(data.guestTitle, 0, 80) &&
+        data.rating is number &&
+        data.rating >= 1 && data.rating <= 5 &&
+        data.rating == math.floor(data.rating) &&
+        isValidString(data.comment, 10, 1500) &&
+        data.targetType in ['hotel', 'room', 'food'] &&
+        isValidOptionalString(data, 'targetId', 1, 128) &&
+        data.isPublished is bool &&
+        isValidDateOrTimestamp(data.createdAt);
+    }
+
+    function isValidGalleryImage(data, imageId) {
+      return hasOnlyAllowedFields([
+          'id', 'title', 'category', 'url', 'altText',
+          'sortOrder', 'isFeatured', 'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'title', 'category', 'url', 'altText',
+          'sortOrder', 'isFeatured', 'createdAt'
+        ]) &&
+        isValidOptionalId(data, imageId) &&
+        isValidString(data.title, 2, 120) &&
+        data.category in ['Hotel', 'Rooms', 'Dining', 'Pool & Spa', 'Events'] &&
+        isValidMediaUrl(data.url) &&
+        isValidString(data.altText, 0, 200) &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+        data.isFeatured is bool &&
+        isValidDateOrTimestamp(data.createdAt);
+    }
+
+    function isValidNotification(data, notifId) {
+      return hasOnlyAllowedFields([
+          'id', 'recipientUserId', 'isAdminAlert', 'type', 'title',
+          'message', 'entityType', 'entityId', 'isRead', 'channel',
+          'deliveryStatus', 'createdAt'
+        ]) &&
+        hasRequiredFields([
+          'isAdminAlert', 'type', 'title', 'message', 'isRead',
+          'channel', 'deliveryStatus', 'createdAt'
+        ]) &&
+        isValidOptionalId(data, notifId) &&
+        isValidOptionalString(data, 'recipientUserId', 1, 128) &&
+        data.isAdminAlert is bool &&
+        isValidString(data.type, 1, 60) &&
+        isValidString(data.title, 1, 160) &&
+        isValidString(data.message, 1, 1000) &&
+        isValidOptionalString(data, 'entityType', 1, 40) &&
+        isValidOptionalString(data, 'entityId', 1, 128) &&
+        data.isRead is bool &&
+        data.channel in ['in_app', 'email', 'sms'] &&
+        isValidString(data.deliveryStatus, 1, 60) &&
+        isValidDateOrTimestamp(data.createdAt);
+    }
+
+    function isValidHotelSettings(data) {
+      return hasOnlyAllowedFields([
+          'hotelName', 'taxRateRooms', 'taxRateFood', 'serviceChargePercent',
+          'deliveryFee', 'freeDeliveryThreshold', 'cashPaymentEnabled',
+          'onlinePaymentEnabled', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'hotelName', 'taxRateRooms', 'taxRateFood', 'serviceChargePercent',
+          'deliveryFee', 'freeDeliveryThreshold', 'cashPaymentEnabled',
+          'onlinePaymentEnabled', 'updatedAt'
+        ]) &&
+        isValidString(data.hotelName, 2, 120) &&
+        data.taxRateRooms is number && data.taxRateRooms >= 0 && data.taxRateRooms <= 50 &&
+        data.taxRateFood is number && data.taxRateFood >= 0 && data.taxRateFood <= 50 &&
+        data.serviceChargePercent is number && data.serviceChargePercent >= 0 && data.serviceChargePercent <= 30 &&
+        data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 1000 &&
+        data.freeDeliveryThreshold is number && data.freeDeliveryThreshold >= 0 && data.freeDeliveryThreshold <= 100000 &&
+        data.cashPaymentEnabled is bool &&
+        data.onlinePaymentEnabled is bool &&
+        isValidDateOrTimestamp(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Users: strict PII protection & privilege-escalation defense
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+
+      allow create: if isValidUser(request.resource.data, uid) && (
+        // Self-signup can ONLY create an active 'customer' profile
+        (isOwner(uid) &&
+          request.resource.data.role == 'customer' &&
+          request.resource.data.isActive == true &&
+          (!('email' in request.auth.token) ||
+            request.resource.data.email == request.auth.token.email)) ||
+        // Super admin can create any role
+        isSuperAdmin() ||
+        // Admin can provision customer or staff only (cannot create admin/super_admin)
+        (isAdmin() && request.resource.data.role in ['customer', 'staff'])
+      );
+
+      allow update: if isValidUser(request.resource.data, uid) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']) && (
+          // Self-update cannot modify role, isActive, or email
+          (isOwner(uid) &&
+            areImmutableFieldsUnchanged(['role', 'isActive', 'email'])) ||
+          // Super admin can update any user (cannot self-demote or self-deactivate)
+          (isSuperAdmin() &&
+            (request.auth.uid != uid ||
+              (request.resource.data.role == resource.data.role &&
+                request.resource.data.isActive == resource.data.isActive))) ||
+          // Admin can only update customer/staff accounts and cannot escalate roles
+          (isAdmin() &&
+            resource.data.role in ['customer', 'staff'] &&
+            request.resource.data.role in ['customer', 'staff'])
+        );
+
+      allow delete: if isSuperAdmin() && request.auth.uid != uid;
+    }
+
+    // Rooms: public read for non-archived rooms; admin/super_admin writes
+    match /rooms/{roomId} {
+      allow read: if resource.data.isArchived == false || isAdmin();
+      allow create: if isAdmin() && isValidRoom(request.resource.data, roomId);
+      allow update: if isAdmin() &&
+        isValidRoom(request.resource.data, roomId) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Bookings: owner or staff/admin read; server-only (Admin SDK) or admin writes
+    match /bookings/{bookingId} {
+      allow read: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isStaffOrAdmin()
+      );
+      allow create: if isAdmin() && isValidBooking(request.resource.data, bookingId);
+      allow update: if isAdmin() &&
+        isValidBooking(request.resource.data, bookingId) &&
+        areImmutableFieldsUnchanged(['id', 'bookingReference', 'createdAt', 'accessTokenHash']);
+      allow delete: if isAdmin();
+    }
+
+    // Restaurant tables: staff/admin/super_admin only
+    match /tables/{tableId} {
+      allow read: if isStaffOrAdmin();
+      allow create: if isStaffOrAdmin() && isValidTable(request.resource.data, tableId);
+      allow update: if isStaffOrAdmin() &&
+        isValidTable(request.resource.data, tableId) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isStaffOrAdmin();
+    }
+
+    // QR codes: staff/admin/super_admin only (opaque tokens NEVER readable publicly)
+    match /qrCodes/{qrId} {
+      allow read: if isStaffOrAdmin();
+      allow create: if isStaffOrAdmin() && isValidQrCode(request.resource.data, qrId);
+      allow update: if isStaffOrAdmin() &&
+        isValidQrCode(request.resource.data, qrId) &&
+        areImmutableFieldsUnchanged(['id', 'token', 'createdAt']);
+      allow delete: if isStaffOrAdmin();
+    }
+
+    // Menu categories: public read; admin/super_admin writes
+    match /categories/{catId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidCategory(request.resource.data, catId);
+      allow update: if isAdmin() &&
+        isValidCategory(request.resource.data, catId) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    // Food items: public read; admin/super_admin writes
+    match /foodItems/{itemId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidFoodItem(request.resource.data, itemId);
+      allow update: if isAdmin() &&
+        isValidFoodItem(request.resource.data, itemId) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Coupons: admin/super_admin only (validated server-side)
+    match /coupons/{couponId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidCoupon(request.resource.data, couponId);
+      allow update: if isAdmin() &&
+        isValidCoupon(request.resource.data, couponId) &&
+        areImmutableFieldsUnchanged(['id', 'code']);
+      allow delete: if isAdmin();
+    }
+
+    // Orders: owner or staff/admin read; ALL direct client writes denied
+    // (orders are created, price-validated, and status-updated server-side via Admin SDK)
+    match /orders/{orderId} {
+      allow read: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isStaffOrAdmin()
+      );
+      allow create, update, delete: if false;
+    }
+
+    // Status history: staff/admin read; ALL direct client writes denied
+    match /statusHistory/{historyId} {
+      allow read: if isStaffOrAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Payments: staff/admin read; ALL writes server-only (Razorpay webhook / Admin SDK)
+    match /payments/{paymentId} {
+      allow read: if isStaffOrAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Reviews: public read when published; authenticated create with own userId & rating 1-5;
+    // admin/super_admin update/delete (non-admin creates start unpublished for moderation)
+    match /reviews/{reviewId} {
+      allow read: if resource.data.isPublished == true || isAdmin();
+      allow create: if isValidReview(request.resource.data, reviewId) && (
+        (isSignedIn() &&
+          request.resource.data.userId == request.auth.uid &&
+          request.resource.data.isPublished == false &&
+          (!(request.resource.data.createdAt is timestamp) ||
+            isRecent(request.resource.data.createdAt))) ||
+        isAdmin()
+      );
+      allow update: if isAdmin() &&
+        isValidReview(request.resource.data, reviewId) &&
+        areImmutableFieldsUnchanged(['id', 'userId', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Gallery: public read; admin/super_admin writes
+    match /gallery/{imageId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidGalleryImage(request.resource.data, imageId);
+      allow update: if isAdmin() &&
+        isValidGalleryImage(request.resource.data, imageId) &&
+        areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Notifications: read or mark isRead=true only by recipient or staff/admin (for admin alerts);
+    // NO client create or delete
+    match /notifications/{notifId} {
+      allow read: if isSignedIn() && (
+        resource.data.recipientUserId == request.auth.uid ||
+        (resource.data.isAdminAlert == true && isStaffOrAdmin())
+      );
+      allow update: if isSignedIn() &&
+        (resource.data.recipientUserId == request.auth.uid ||
+          (resource.data.isAdminAlert == true && isStaffOrAdmin())) &&
+        isValidNotification(request.resource.data, notifId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
+        request.resource.data.isRead is bool &&
+        request.resource.data.isRead == true;
+      allow create, delete: if false;
+    }
+
+    // Settings: public read for 'hotel' doc only; admin/super_admin write for 'hotel'
+    match /settings/{docId} {
+      allow read: if docId == 'hotel' || isAdmin();
+      allow create, update: if docId == 'hotel' &&
+        isAdmin() &&
+        isValidHotelSettings(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

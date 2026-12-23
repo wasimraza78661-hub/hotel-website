@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+:root {
+  --font-cormorant: "Cormorant Garamond", Georgia, serif;
+  --font-dm-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+}
+
 @theme inline {
   --font-serif: var(--font-cormorant), Georgia, serif;
   --font-sans: var(--font-dm-sans), system-ui, -apple-system, sans-serif;

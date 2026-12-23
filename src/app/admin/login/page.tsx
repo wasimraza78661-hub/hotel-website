@@ -8,10 +8,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { BRAND } from '@/lib/config';
 import { Button } from '@/components/ui/Button';
 
+const IS_DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
+
 export default function AdminLoginPage() {
   const router = useRouter();
   const { refreshUser } = useAuth();
-  const [email, setEmail] = useState('admin@goldenbirdpushpak.com');
+  const [email, setEmail] = useState(IS_DEMO_MODE ? 'admin@goldenbirdpushpak.com' : '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -77,6 +79,7 @@ export default function AdminLoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter your admin email"
                 className="w-full rounded-xl border border-[#E8DFD1] bg-white py-2.5 pl-10 pr-4 text-sm outline-none focus:border-[#C8A46B]"
               />
             </div>
@@ -104,11 +107,13 @@ export default function AdminLoginPage() {
           </Button>
         </form>
 
-        <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-[11px] text-amber-900">
-          <p className="font-semibold">Local Dev Credentials (Change in production!):</p>
-          <p className="mt-1 font-mono">admin@goldenbirdpushpak.com</p>
-          <p className="font-mono">123456789</p>
-        </div>
+        {IS_DEMO_MODE && (
+          <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-[11px] text-amber-900">
+            <p className="font-semibold">Local Dev Credentials (Change in production!):</p>
+            <p className="mt-1 font-mono">admin@goldenbirdpushpak.com</p>
+            <p className="font-mono">123456789</p>
+          </div>
+        )}
 
         <Link
           href="/"

@@ -17,7 +17,7 @@
     "firebase": "^13.5.1",
     "firebase-admin": "^14.7.0",
     "lucide-react": "^0.487.0",
-    "next": "15.2.4",
+    "next": "^15.5.31",
     "qrcode": "^1.5.4",
     "recharts": "^2.15.1",
     "tailwind-merge": "^3.0.2",
@@ -31,7 +31,7 @@
     "@types/react": "^19.0.12",
     "@types/react-dom": "^19.0.12",
     "eslint": "^9.22.0",
-    "eslint-config-next": "15.2.4",
+    "eslint-config-next": "^15.5.31",
     "tailwindcss": "^4.0.15",
     "typescript": "^5.8.2"
   },

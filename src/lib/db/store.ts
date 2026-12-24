@@ -32,9 +32,29 @@ declare global {
   var __gbhpFsCache: DatabaseState | undefined;
   var __gbhpFsCacheAt: number | undefined;
   var __gbhpFsInflight: Promise<DatabaseState> | undefined;
+  var __gbhpFsQuotaBackoffUntil: number | undefined;
+  var __gbhpFsFallbackSnapshot: DatabaseState | undefined;
 }
 
 const FIRESTORE_CACHE_TTL_MS = 60_000; // 60s cache cuts Firestore reads by >95%
+const FIRESTORE_QUOTA_BACKOFF_MS = 60_000;
+
+function getQuotaFallbackSnapshot(): DatabaseState {
+  if (!globalThis.__gbhpFsFallbackSnapshot) {
+    // Public catalog only — NEVER expose fake orders/bookings/payments/users on quota errors
+    const seeded = buildSeedDatabase();
+    globalThis.__gbhpFsFallbackSnapshot = {
+      ...seeded,
+      users: [],
+      bookings: [],
+      orders: [],
+      statusHistory: [],
+      payments: [],
+      notifications: [],
+    };
+  }
+  return globalThis.__gbhpFsFallbackSnapshot;
+}
 
 function ensureLocalDbLoaded(): DatabaseState {
   if (globalThis.__gbhpDbCache) return globalThis.__gbhpDbCache;
@@ -118,15 +138,34 @@ async function loadStateFromFirestore(forceFresh = false): Promise<DatabaseState
     return cached;
   }
 
+  // While Firestore is temporarily in quota backoff, avoid hammering it on every request
+  if (
+    !forceFresh &&
+    globalThis.__gbhpFsQuotaBackoffUntil &&
+    Date.now() < globalThis.__gbhpFsQuotaBackoffUntil
+  ) {
+    return cached || getQuotaFallbackSnapshot();
+  }
+
   if (globalThis.__gbhpFsInflight) {
     return globalThis.__gbhpFsInflight;
   }
 
   const promise = fetchStateFromFirestoreFresh()
+    .then((fresh) => {
+      globalThis.__gbhpFsQuotaBackoffUntil = undefined;
+      return fresh;
+    })
     .catch((err) => {
-      // Serve last cached snapshot if Firestore temporarily hits quota limits
+      const msg = (err as Error)?.message || '';
+      const isQuota = msg.includes('RESOURCE_EXHAUSTED') || (err as { code?: number })?.code === 8;
+      if (isQuota) {
+        globalThis.__gbhpFsQuotaBackoffUntil = Date.now() + FIRESTORE_QUOTA_BACKOFF_MS;
+        console.warn('[Firestore] Quota exceeded — serving read-only fallback snapshot for 60s.');
+        return globalThis.__gbhpFsCache || getQuotaFallbackSnapshot();
+      }
       if (globalThis.__gbhpFsCache) {
-        console.warn('[Firestore] Using stale cached snapshot after error:', (err as Error)?.message);
+        console.warn('[Firestore] Using stale cached snapshot after error:', msg);
         return globalThis.__gbhpFsCache;
       }
       throw err;
@@ -259,7 +298,12 @@ export async function readDb(): Promise<DatabaseState> {
 export async function mutateDb<T>(mutator: (db: DatabaseState) => T | Promise<T>): Promise<T> {
   return withLock(async () => {
     if (isFirebaseAdminConfigured()) {
-      const current = await loadStateFromFirestore();
+      // Never mutate against a quota fallback snapshot — always require live Firestore state
+      const current =
+        globalThis.__gbhpFsCache &&
+        Date.now() - (globalThis.__gbhpFsCacheAt ?? 0) < FIRESTORE_CACHE_TTL_MS
+          ? globalThis.__gbhpFsCache
+          : await fetchStateFromFirestoreFresh();
       const working = JSON.parse(JSON.stringify(current)) as DatabaseState;
       const before = buildSnapshots(working);
       const result = await mutator(working);

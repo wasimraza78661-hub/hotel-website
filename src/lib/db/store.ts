@@ -36,8 +36,12 @@ declare global {
   var __gbhpFsFallbackSnapshot: DatabaseState | undefined;
 }
 
-const FIRESTORE_CACHE_TTL_MS = 60_000; // 60s cache cuts Firestore reads by >95%
+const FIRESTORE_CACHE_TTL_MS = 120_000; // 2m cache cuts Firestore reads drastically
 const FIRESTORE_QUOTA_BACKOFF_MS = 60_000;
+const COLLECTION_READ_LIMITS: Partial<Record<ArrayCollectionKey, number>> = {
+  notifications: 60,
+  statusHistory: 100,
+};
 
 function getQuotaFallbackSnapshot(): DatabaseState {
   if (!globalThis.__gbhpFsFallbackSnapshot) {
@@ -108,7 +112,10 @@ async function fetchStateFromFirestoreFresh(): Promise<DatabaseState> {
 
   await Promise.all(
     ARRAY_COLLECTIONS.map(async (col) => {
-      const snap = await firestore.collection(col).get();
+      const limit = COLLECTION_READ_LIMITS[col];
+      const snap = limit
+        ? await firestore.collection(col).orderBy('createdAt', 'desc').limit(limit).get()
+        : await firestore.collection(col).get();
       state[col] = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
     })
   );
@@ -264,6 +271,8 @@ async function commitDiffToFirestore(
 
     for (const oldId of oldMap.keys()) {
       if (!seen.has(oldId)) {
+        // Never delete un-fetched older history/notification docs pruned by read limits
+        if (COLLECTION_READ_LIMITS[col]) continue;
         batch.delete(firestore.collection(col).doc(oldId));
         ops += 1;
         if (ops >= 400) await flush();

@@ -53,37 +53,49 @@ export async function POST(req: NextRequest) {
       let phone: string | undefined;
       let isActive = true;
 
-      if (adminAuth) {
-        try {
-          const authRecord = await adminAuth.getUser(fbUser.localId);
-          fullName = authRecord.displayName || fullName;
-          isActive = !authRecord.disabled;
-          const claimRole = authRecord.customClaims?.role as UserRole | undefined;
-          if (claimRole && ['customer', 'staff', 'admin', 'super_admin'].includes(claimRole)) {
-            role = claimRole;
-          }
-        } catch (authErr) {
-          console.warn('[Login] Firebase Auth getUser warning:', (authErr as Error)?.message);
+      // Run Firebase Auth + Firestore profile checks in parallel for faster login
+      const [authRes, profileRes] = await Promise.all([
+        adminAuth
+          ? adminAuth.getUser(fbUser.localId).catch((err: Error) => {
+              console.warn('[Login] Firebase Auth getUser warning:', err?.message);
+              return null;
+            })
+          : Promise.resolve(null),
+        adminDb
+          ? adminDb.collection('users').doc(fbUser.localId).get().catch((err: Error) => {
+              console.warn('[Login] Firestore profile read skipped:', err?.message);
+              return null;
+            })
+          : Promise.resolve(null),
+      ]);
+
+      if (authRes) {
+        fullName = authRes.displayName || fullName;
+        isActive = !authRes.disabled;
+        const claimRole = authRes.customClaims?.role as UserRole | undefined;
+        if (claimRole && ['customer', 'staff', 'admin', 'super_admin'].includes(claimRole)) {
+          role = claimRole;
         }
       }
 
-      if (adminDb && isActive) {
-        try {
-          const snap = await adminDb.collection('users').doc(fbUser.localId).get();
-          if (snap.exists) {
-            const profile = snap.data() as {
-              fullName?: string;
-              role?: UserRole;
-              phone?: string;
-              isActive?: boolean;
-            };
-            fullName = profile.fullName || fullName;
-            role = profile.role || role;
-            phone = profile.phone;
-            isActive = profile.isActive !== false;
-          } else {
-            const now = new Date().toISOString();
-            await adminDb.collection('users').doc(fbUser.localId).set({
+      if (isActive && profileRes) {
+        if (profileRes.exists) {
+          const profile = profileRes.data() as {
+            fullName?: string;
+            role?: UserRole;
+            phone?: string;
+            isActive?: boolean;
+          };
+          fullName = profile.fullName || fullName;
+          role = profile.role || role;
+          phone = profile.phone;
+          isActive = profile.isActive !== false;
+        } else if (adminDb) {
+          const now = new Date().toISOString();
+          await adminDb
+            .collection('users')
+            .doc(fbUser.localId)
+            .set({
               id: fbUser.localId,
               email,
               fullName,
@@ -91,11 +103,10 @@ export async function POST(req: NextRequest) {
               isActive: true,
               createdAt: now,
               updatedAt: now,
+            })
+            .catch((fsErr: Error) => {
+              console.warn('[Login] Firestore profile create skipped:', fsErr?.message);
             });
-          }
-        } catch (fsErr) {
-          // If Firestore daily quota is exhausted, rely on Firebase Auth customClaims verified above
-          console.warn('[Login] Firestore profile read skipped:', (fsErr as Error)?.message);
         }
       }
 

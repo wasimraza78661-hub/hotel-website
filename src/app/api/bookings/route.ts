@@ -228,24 +228,25 @@ export async function POST(req: NextRequest) {
 
     const { accessTokenHash: _omit, ...safeBooking } = result.booking;
 
-    await dispatchNotification({
-      recipientUserId: session?.userId ?? null,
-      type: 'booking_created',
-      title: `Booking ${safeBooking.status === 'confirmed' ? 'Confirmed' : 'Received'} · ${safeBooking.bookingReference}`,
-      message: `${safeBooking.guestName}, your reservation for ${safeBooking.roomName} (${safeBooking.checkIn} to ${safeBooking.checkOut}) has been recorded.`,
-      entityType: 'booking',
-      entityId: safeBooking.id,
-      email: safeBooking.guestEmail,
-    });
-
-    await dispatchNotification({
-      isAdminAlert: true,
-      type: 'booking_created',
-      title: `New Booking · Room ${safeBooking.roomNumber}`,
-      message: `${safeBooking.guestName} reserved ${safeBooking.roomName} for ${safeBooking.nights} night(s) (${safeBooking.bookingReference}).`,
-      entityType: 'booking',
-      entityId: safeBooking.id,
-    });
+    await Promise.allSettled([
+      dispatchNotification({
+        recipientUserId: session?.userId ?? null,
+        type: 'booking_created',
+        title: `Booking ${safeBooking.status === 'confirmed' ? 'Confirmed' : 'Received'} · ${safeBooking.bookingReference}`,
+        message: `${safeBooking.guestName}, your reservation for ${safeBooking.roomName} (${safeBooking.checkIn} to ${safeBooking.checkOut}) has been recorded.`,
+        entityType: 'booking',
+        entityId: safeBooking.id,
+        email: safeBooking.guestEmail,
+      }),
+      dispatchNotification({
+        isAdminAlert: true,
+        type: 'booking_created',
+        title: `New Booking · Room ${safeBooking.roomNumber}`,
+        message: `${safeBooking.guestName} reserved ${safeBooking.roomName} for ${safeBooking.nights} night(s) (${safeBooking.bookingReference}).`,
+        entityType: 'booking',
+        entityId: safeBooking.id,
+      }),
+    ]);
 
     emitEvent({
       type: 'booking_created',
@@ -260,7 +261,15 @@ export async function POST(req: NextRequest) {
       { booking: safeBooking, accessToken },
       { status: 201 }
     );
-  } catch {
+  } catch (err) {
+    const msg = (err as Error)?.message || '';
+    console.error('[POST /api/bookings] Failed:', msg);
+    if (msg.includes('RESOURCE_EXHAUSTED') || (err as { code?: number })?.code === 8) {
+      return NextResponse.json(
+        { error: 'Database daily quota reached temporarily. Please try again shortly.' },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ error: 'Unable to create booking' }, { status: 500 });
   }
 }

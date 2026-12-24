@@ -318,6 +318,8 @@ export async function POST(req: NextRequest) {
       message: `${result.order.orderNumber} (${result.order.items.length} item(s), ₹${result.order.totalAmount}) received.`,
       entityType: 'order',
       entityId: result.order.id,
+    }).catch((notifErr: Error) => {
+      console.warn('[POST /api/orders] Notification skipped:', notifErr?.message);
     });
 
     emitEvent({
@@ -334,7 +336,15 @@ export async function POST(req: NextRequest) {
 
     const { accessTokenHash: _omit, ...safeOrder } = result.order;
     return NextResponse.json({ order: safeOrder, accessToken }, { status: 201 });
-  } catch {
+  } catch (err) {
+    const msg = (err as Error)?.message || '';
+    console.error('[POST /api/orders] Failed:', msg);
+    if (msg.includes('RESOURCE_EXHAUSTED') || (err as { code?: number })?.code === 8) {
+      return NextResponse.json(
+        { error: 'Database daily quota reached temporarily. Please try again shortly.' },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ error: 'Unable to place order' }, { status: 500 });
   }
 }

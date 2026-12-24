@@ -29,7 +29,12 @@ type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
 declare global {
   var __gbhpDbCache: DatabaseState | undefined;
   var __gbhpDbLock: Promise<void> | undefined;
+  var __gbhpFsCache: DatabaseState | undefined;
+  var __gbhpFsCacheAt: number | undefined;
+  var __gbhpFsInflight: Promise<DatabaseState> | undefined;
 }
+
+const FIRESTORE_CACHE_TTL_MS = 60_000; // 60s cache cuts Firestore reads by >95%
 
 function ensureLocalDbLoaded(): DatabaseState {
   if (globalThis.__gbhpDbCache) return globalThis.__gbhpDbCache;
@@ -64,7 +69,7 @@ function persistLocalDb(state: DatabaseState): void {
   }
 }
 
-async function loadStateFromFirestore(): Promise<DatabaseState> {
+async function fetchStateFromFirestoreFresh(): Promise<DatabaseState> {
   const firestore = getFirebaseAdminDb();
   if (!firestore) return ensureLocalDbLoaded();
 
@@ -73,6 +78,8 @@ async function loadStateFromFirestore(): Promise<DatabaseState> {
     // Auto-seed real Firestore collections on very first boot
     const seeded = buildSeedDatabase();
     await writeFullStateToFirestore(seeded);
+    globalThis.__gbhpFsCache = seeded;
+    globalThis.__gbhpFsCacheAt = Date.now();
     return seeded;
   }
 
@@ -95,7 +102,41 @@ async function loadStateFromFirestore(): Promise<DatabaseState> {
   typed.payments.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   typed.categories.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   typed.gallery.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+
+  globalThis.__gbhpFsCache = typed;
+  globalThis.__gbhpFsCacheAt = Date.now();
   return typed;
+}
+
+async function loadStateFromFirestore(forceFresh = false): Promise<DatabaseState> {
+  const firestore = getFirebaseAdminDb();
+  if (!firestore) return ensureLocalDbLoaded();
+
+  const cached = globalThis.__gbhpFsCache;
+  const cacheAge = Date.now() - (globalThis.__gbhpFsCacheAt ?? 0);
+  if (!forceFresh && cached && cacheAge < FIRESTORE_CACHE_TTL_MS) {
+    return cached;
+  }
+
+  if (globalThis.__gbhpFsInflight) {
+    return globalThis.__gbhpFsInflight;
+  }
+
+  const promise = fetchStateFromFirestoreFresh()
+    .catch((err) => {
+      // Serve last cached snapshot if Firestore temporarily hits quota limits
+      if (globalThis.__gbhpFsCache) {
+        console.warn('[Firestore] Using stale cached snapshot after error:', (err as Error)?.message);
+        return globalThis.__gbhpFsCache;
+      }
+      throw err;
+    })
+    .finally(() => {
+      globalThis.__gbhpFsInflight = undefined;
+    });
+
+  globalThis.__gbhpFsInflight = promise;
+  return promise;
 }
 
 async function writeFullStateToFirestore(state: DatabaseState): Promise<void> {
@@ -218,10 +259,13 @@ export async function readDb(): Promise<DatabaseState> {
 export async function mutateDb<T>(mutator: (db: DatabaseState) => T | Promise<T>): Promise<T> {
   return withLock(async () => {
     if (isFirebaseAdminConfigured()) {
-      const db = await loadStateFromFirestore();
-      const before = buildSnapshots(db);
-      const result = await mutator(db);
-      await commitDiffToFirestore(before, db);
+      const current = await loadStateFromFirestore();
+      const working = JSON.parse(JSON.stringify(current)) as DatabaseState;
+      const before = buildSnapshots(working);
+      const result = await mutator(working);
+      await commitDiffToFirestore(before, working);
+      globalThis.__gbhpFsCache = working;
+      globalThis.__gbhpFsCacheAt = Date.now();
       return result;
     }
 
@@ -240,6 +284,12 @@ export async function appendNotification(notification: NotificationItem): Promis
         .collection('notifications')
         .doc(notification.id)
         .set(JSON.parse(JSON.stringify(notification)));
+      if (globalThis.__gbhpFsCache) {
+        globalThis.__gbhpFsCache.notifications.unshift(notification);
+        if (globalThis.__gbhpFsCache.notifications.length > 200) {
+          globalThis.__gbhpFsCache.notifications = globalThis.__gbhpFsCache.notifications.slice(0, 200);
+        }
+      }
       return;
     }
   }

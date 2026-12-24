@@ -74,16 +74,34 @@ export async function requireSuperAdmin(): Promise<SessionPayload | null> {
   const session = await getSession();
   if (!session || session.role !== 'super_admin') return null;
 
-  // Live Firestore check ensures demoted/deactivated super_admins lose access immediately
+  // Live check ensures demoted/deactivated super_admins lose access immediately
   try {
-    const { getFirebaseAdminDb, isFirebaseAdminConfigured } = await import('@/lib/firebase/admin');
+    const { getFirebaseAdminAuth, getFirebaseAdminDb, isFirebaseAdminConfigured } = await import('@/lib/firebase/admin');
     if (isFirebaseAdminConfigured()) {
+      const adminAuth = getFirebaseAdminAuth();
+      if (adminAuth) {
+        const authUser = await adminAuth.getUser(session.userId);
+        if (authUser.disabled) return null;
+        if (authUser.customClaims?.role && authUser.customClaims.role !== 'super_admin') {
+          return null;
+        }
+      }
       const adminDb = getFirebaseAdminDb();
       if (adminDb) {
-        const snap = await adminDb.collection('users').doc(session.userId).get();
-        if (!snap.exists) return null;
-        const data = snap.data() as { role?: UserRole; isActive?: boolean };
-        if (data.isActive === false || data.role !== 'super_admin') return null;
+        try {
+          const snap = await adminDb.collection('users').doc(session.userId).get();
+          if (!snap.exists) return null;
+          const data = snap.data() as { role?: UserRole; isActive?: boolean };
+          if (data.isActive === false || data.role !== 'super_admin') return null;
+        } catch (fsErr) {
+          // If Firestore quota is exhausted, trust live Firebase Auth disabled/customClaims check above
+          const msg = (fsErr as Error)?.message || '';
+          if (!msg.includes('RESOURCE_EXHAUSTED') || !adminAuth) {
+            return null;
+          }
+          const authUser = await adminAuth.getUser(session.userId);
+          if (authUser.disabled || authUser.customClaims?.role !== 'super_admin') return null;
+        }
       }
     }
   } catch {

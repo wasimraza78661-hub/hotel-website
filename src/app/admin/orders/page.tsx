@@ -45,20 +45,14 @@ export default function AdminLiveOrdersPage() {
     void loadOrders();
   }, [loadOrders]);
 
-  // Real-time stream subscription
+  // Lightweight polling every 30s (avoids 300s SSE timeout on Vercel serverless)
   useEffect(() => {
-    const es = new EventSource('/api/orders/stream');
-    es.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as { type: string };
-        if (msg.type === 'order_created' || msg.type === 'order_updated') {
-          void loadOrders();
-        }
-      } catch {
-        // Ignore heartbeat
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadOrders();
       }
-    };
-    return () => es.close();
+    }, 30000);
+    return () => clearInterval(timer);
   }, [loadOrders]);
 
   const transition = async (order: Order, nextStatus: OrderStatus) => {

@@ -33,7 +33,9 @@ export async function GET(req: NextRequest) {
 
   const stream = new ReadableStream({
     start(controller) {
+      let closed = false;
       const send = (data: unknown) => {
+        if (closed) return;
         try {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
         } catch {
@@ -41,6 +43,12 @@ export async function GET(req: NextRequest) {
         }
       };
 
+      // Instruct browser EventSource to reconnect cleanly after graceful close
+      try {
+        controller.enqueue(encoder.encode(`retry: 10000\n\n`));
+      } catch {
+        // Ignore
+      }
       send({ type: 'connected', ts: Date.now() });
 
       const unsub = subscribeEvents((event) => {
@@ -55,15 +63,30 @@ export async function GET(req: NextRequest) {
       });
 
       const heartbeat = setInterval(() => {
+        if (closed) return;
         try {
           controller.enqueue(encoder.encode(`: keep-alive\n\n`));
         } catch {
           // Ignore closed stream
         }
-      }, 20000);
+      }, 15000);
+
+      // Gracefully close before Vercel serverless timeout (avoids 300s errors)
+      const autoClose = setTimeout(() => {
+        if (closed) return;
+        closed = true;
+        cleanup?.();
+        try {
+          controller.close();
+        } catch {
+          // Already closed
+        }
+      }, 25000);
 
       cleanup = () => {
+        closed = true;
         clearInterval(heartbeat);
+        clearTimeout(autoClose);
         unsub();
       };
     },

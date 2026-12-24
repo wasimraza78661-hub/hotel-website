@@ -162,57 +162,62 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     }
   }, [pathname, loading, isAdmin, router]);
 
-  const refreshPendingNewCount = useCallback(async () => {
+  const isOnLoginPage = pathname === '/admin/login';
+  const prevNewOrderIdsRef = useRef<Set<string> | null>(null);
+
+  const refreshPendingNewCount = useCallback(async (announceIfNew = false) => {
     try {
       const res = await fetch('/api/orders?status=New', { cache: 'no-store' });
       if (!res.ok) return;
       const data = (await res.json()) as { orders?: Order[] };
-      setPendingNewOrders(data.orders?.length ?? 0);
+      const orders = data.orders || [];
+      setPendingNewOrders(orders.length);
+
+      const nextIds = new Set(orders.map((o) => o.id));
+      if (announceIfNew && prevNewOrderIdsRef.current) {
+        const incoming = orders.find((o) => !prevNewOrderIdsRef.current!.has(o.id));
+        if (incoming) {
+          const loc =
+            incoming.orderType === 'QR_ROOM'
+              ? `Room ${incoming.roomNumber || ''}`
+              : incoming.orderType === 'QR_TABLE'
+                ? `Table ${incoming.tableNumber || ''}`
+                : 'Delivery order';
+          if (soundRef.current) triggerNewOrderAlert(loc);
+          showToast(`New one order received! ${incoming.orderNumber} (${loc})`, 'info');
+        }
+      }
+      prevNewOrderIdsRef.current = nextIds;
     } catch {
       // Ignore transient errors
     }
-  }, []);
+  }, [showToast]);
 
+  // Fetch initial admin data ONCE per login session (NOT on every tab click)
   useEffect(() => {
-    if (!isAdmin || pathname === '/admin/login') return;
+    if (!isAdmin || isOnLoginPage) return;
     fetch('/api/settings', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d: { integrations?: { demoMode: boolean } }) =>
-        setDemoMode(d.integrations?.demoMode ?? true)
-      );
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { integrations?: { demoMode: boolean } } | null) => {
+        if (d) setDemoMode(d.integrations?.demoMode ?? true);
+      })
+      .catch(() => {});
     fetch('/api/notifications', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d: { notifications?: NotificationItem[] }) => setAlerts(d.notifications || []));
-    void refreshPendingNewCount();
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { notifications?: NotificationItem[] } | null) => {
+        if (d?.notifications) setAlerts(d.notifications);
+      })
+      .catch(() => {});
+    void refreshPendingNewCount(false);
 
-    const es = new EventSource('/api/orders/stream');
-    es.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as {
-          type: string;
-          payload?: { orderNumber?: string; location?: string };
-        };
-        if (msg.type === 'order_created') {
-          if (soundRef.current) {
-            triggerNewOrderAlert(msg.payload?.location);
-          }
-          showToast(
-            `New one order received! ${msg.payload?.orderNumber || ''} (${msg.payload?.location || ''})`,
-            'info'
-          );
-          void refreshPendingNewCount();
-          fetch('/api/notifications', { cache: 'no-store' })
-            .then((r) => r.json())
-            .then((d: { notifications?: NotificationItem[] }) => setAlerts(d.notifications || []));
-        } else if (msg.type === 'order_updated') {
-          void refreshPendingNewCount();
-        }
-      } catch {
-        // Ignore keep-alive
+    // Lightweight polling every 45s instead of hanging 300s Vercel SSE stream
+    const poll = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshPendingNewCount(true);
       }
-    };
-    return () => es.close();
-  }, [isAdmin, pathname, showToast, refreshPendingNewCount]);
+    }, 45000);
+    return () => clearInterval(poll);
+  }, [isAdmin, isOnLoginPage, refreshPendingNewCount]);
 
   // Repeat voice reminder every 20 seconds while any "New" order remains unaccepted
   useEffect(() => {

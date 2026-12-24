@@ -50,19 +50,23 @@ export async function GET() {
     const adminDb = getFirebaseAdminDb();
 
     if (adminDb) {
-      const snap = await adminDb.collection('users').get();
-      for (const doc of snap.docs) {
-        const d = doc.data() as Partial<ManagedUserRow>;
-        byId.set(doc.id, {
-          id: doc.id,
-          email: (d.email || '').toLowerCase(),
-          fullName: d.fullName || (d.email || 'User').split('@')[0],
-          phone: d.phone || '',
-          role: ROLE_VALUES.includes(d.role as UserRole) ? (d.role as UserRole) : 'customer',
-          isActive: d.isActive !== false,
-          createdAt: d.createdAt || new Date().toISOString(),
-          updatedAt: d.updatedAt || d.createdAt || new Date().toISOString(),
-        });
+      try {
+        const snap = await adminDb.collection('users').get();
+        for (const doc of snap.docs) {
+          const d = doc.data() as Partial<ManagedUserRow>;
+          byId.set(doc.id, {
+            id: doc.id,
+            email: (d.email || '').toLowerCase(),
+            fullName: d.fullName || (d.email || 'User').split('@')[0],
+            phone: d.phone || '',
+            role: ROLE_VALUES.includes(d.role as UserRole) ? (d.role as UserRole) : 'customer',
+            isActive: d.isActive !== false,
+            createdAt: d.createdAt || new Date().toISOString(),
+            updatedAt: d.updatedAt || d.createdAt || new Date().toISOString(),
+          });
+        }
+      } catch (fsErr) {
+        console.warn('[AdminUsers] Firestore users read skipped, falling back to Firebase Auth:', (fsErr as Error)?.message);
       }
     }
 

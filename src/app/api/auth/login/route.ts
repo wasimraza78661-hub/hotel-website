@@ -53,32 +53,49 @@ export async function POST(req: NextRequest) {
       let phone: string | undefined;
       let isActive = true;
 
-      if (adminDb) {
-        const snap = await adminDb.collection('users').doc(fbUser.localId).get();
-        if (snap.exists) {
-          const profile = snap.data() as {
-            fullName?: string;
-            role?: UserRole;
-            phone?: string;
-            isActive?: boolean;
-          };
-          fullName = profile.fullName || fullName;
-          role = profile.role || role;
-          phone = profile.phone;
-          isActive = profile.isActive !== false;
-        } else if (adminAuth) {
+      if (adminAuth) {
+        try {
           const authRecord = await adminAuth.getUser(fbUser.localId);
           fullName = authRecord.displayName || fullName;
-          const now = new Date().toISOString();
-          await adminDb.collection('users').doc(fbUser.localId).set({
-            id: fbUser.localId,
-            email,
-            fullName,
-            role: 'customer',
-            isActive: true,
-            createdAt: now,
-            updatedAt: now,
-          });
+          isActive = !authRecord.disabled;
+          const claimRole = authRecord.customClaims?.role as UserRole | undefined;
+          if (claimRole && ['customer', 'staff', 'admin', 'super_admin'].includes(claimRole)) {
+            role = claimRole;
+          }
+        } catch (authErr) {
+          console.warn('[Login] Firebase Auth getUser warning:', (authErr as Error)?.message);
+        }
+      }
+
+      if (adminDb && isActive) {
+        try {
+          const snap = await adminDb.collection('users').doc(fbUser.localId).get();
+          if (snap.exists) {
+            const profile = snap.data() as {
+              fullName?: string;
+              role?: UserRole;
+              phone?: string;
+              isActive?: boolean;
+            };
+            fullName = profile.fullName || fullName;
+            role = profile.role || role;
+            phone = profile.phone;
+            isActive = profile.isActive !== false;
+          } else {
+            const now = new Date().toISOString();
+            await adminDb.collection('users').doc(fbUser.localId).set({
+              id: fbUser.localId,
+              email,
+              fullName,
+              role,
+              isActive: true,
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+        } catch (fsErr) {
+          // If Firestore daily quota is exhausted, rely on Firebase Auth customClaims verified above
+          console.warn('[Login] Firestore profile read skipped:', (fsErr as Error)?.message);
         }
       }
 

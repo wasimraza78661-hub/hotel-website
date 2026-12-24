@@ -45,6 +45,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
     private static final String PREFS_NAME = "pushpak_admin_prefs";
     private static final String KEY_SERVER_URL = "server_url";
+    private static final String DEFAULT_LIVE_URL = "https://jafar-gb.vercel.app/admin";
     private static final String DEFAULT_LAN_URL = "http://192.168.31.241:3000/admin";
     private static final String USB_LOCAL_URL = "http://localhost:3000/admin";
     private static final int FILE_CHOOSER_REQUEST = 1001;
@@ -186,14 +187,14 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (!request.isForMainFrame()) return;
                 String failing = request.getUrl() != null ? request.getUrl().toString() : "";
-                // Automatic LAN -> USB localhost fallback once on launch
+                // Automatic fallback only if trying the local Wi-Fi IP
                 if (!triedFallback && failing.startsWith(DEFAULT_LAN_URL.replace("/admin", ""))) {
                     triedFallback = true;
-                    Toast.makeText(MainActivity.this, "Trying USB connection...", Toast.LENGTH_SHORT).show();
-                    view.loadUrl(USB_LOCAL_URL);
+                    Toast.makeText(MainActivity.this, "Trying live cloud server...", Toast.LENGTH_SHORT).show();
+                    view.loadUrl(DEFAULT_LIVE_URL);
                     return;
                 }
-                errorDetails.setText("Could not connect to:\n" + failing + "\n\nMake sure the server is running and this device is on the same Wi-Fi (or connected via USB).");
+                errorDetails.setText("Could not connect to:\n" + failing + "\n\nCheck your internet connection and tap Retry or Use Live Cloud.");
                 errorOverlay.setVisibility(View.VISIBLE);
             }
         });
@@ -277,19 +278,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         retryBtn.setOnClickListener(v -> loadAdminUrl(getSavedUrl(), false));
         layout.addView(retryBtn, btnParams());
 
-        Button usbBtn = createStyledButton("Use USB (localhost:3000)", "#1D3B2F", "#FDFBF7");
-        usbBtn.setOnClickListener(v -> {
-            saveUrl(USB_LOCAL_URL);
-            loadAdminUrl(USB_LOCAL_URL, true);
+        Button liveBtn = createStyledButton("Use Live Cloud (jafar-gb)", "#1D3B2F", "#FDFBF7");
+        liveBtn.setOnClickListener(v -> {
+            saveUrl(DEFAULT_LIVE_URL);
+            loadAdminUrl(DEFAULT_LIVE_URL, true);
         });
-        layout.addView(usbBtn, btnParams());
-
-        Button lanBtn = createStyledButton("Use Wi-Fi (192.168.31.241)", "#1D3B2F", "#FDFBF7");
-        lanBtn.setOnClickListener(v -> {
-            saveUrl(DEFAULT_LAN_URL);
-            loadAdminUrl(DEFAULT_LAN_URL, true);
-        });
-        layout.addView(lanBtn, btnParams());
+        layout.addView(liveBtn, btnParams());
 
         Button customBtn = createStyledButton("Set Custom Server URL", "transparent", "#DFC496");
         customBtn.setOnClickListener(v -> showServerUrlDialog());
@@ -329,6 +323,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 "Open Live Orders",
                 "Open QR Studio",
                 "Open Rooms",
+                "Open Roles & Team",
                 "Test Voice Alert",
                 "Print Current Page / PDF",
                 "Switch Server URL"
@@ -341,9 +336,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     else if (which == 1) webView.loadUrl(base + "/admin/orders");
                     else if (which == 2) webView.loadUrl(base + "/admin/qr-codes");
                     else if (which == 3) webView.loadUrl(base + "/admin/rooms");
-                    else if (which == 4) speakText("New one order received.");
-                    else if (which == 5) printCurrentPage();
-                    else if (which == 6) showServerUrlDialog();
+                    else if (which == 4) webView.loadUrl(base + "/admin/roles");
+                    else if (which == 5) speakText("New one order received.");
+                    else if (which == 6) printCurrentPage();
+                    else if (which == 7) showServerUrlDialog();
                 })
                 .show();
     }
@@ -406,9 +402,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                         loadAdminUrl(val, true);
                     }
                 })
-                .setNeutralButton("Reset Wi-Fi", (d, w) -> {
-                    saveUrl(DEFAULT_LAN_URL);
-                    loadAdminUrl(DEFAULT_LAN_URL, true);
+                .setNeutralButton("Reset Live Cloud", (d, w) -> {
+                    saveUrl(DEFAULT_LIVE_URL);
+                    loadAdminUrl(DEFAULT_LIVE_URL, true);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -422,7 +418,15 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
     private String getSavedUrl() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        return prefs.getString(KEY_SERVER_URL, DEFAULT_LAN_URL);
+        String saved = prefs.getString(KEY_SERVER_URL, DEFAULT_LIVE_URL);
+        // Auto-migrate stale old Vercel domain or localhost to the live domain
+        if (saved.contains("hotel-website-delta-one.vercel.app")
+                || saved.startsWith("http://192.168.31.241")
+                || saved.startsWith("http://localhost:3000")) {
+            saveUrl(DEFAULT_LIVE_URL);
+            return DEFAULT_LIVE_URL;
+        }
+        return saved;
     }
 
     private String getBaseOrigin() {

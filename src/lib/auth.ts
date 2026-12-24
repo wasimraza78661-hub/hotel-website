@@ -70,6 +70,29 @@ export async function requireAdmin(): Promise<SessionPayload | null> {
   return session;
 }
 
+export async function requireSuperAdmin(): Promise<SessionPayload | null> {
+  const session = await getSession();
+  if (!session || session.role !== 'super_admin') return null;
+
+  // Live Firestore check ensures demoted/deactivated super_admins lose access immediately
+  try {
+    const { getFirebaseAdminDb, isFirebaseAdminConfigured } = await import('@/lib/firebase/admin');
+    if (isFirebaseAdminConfigured()) {
+      const adminDb = getFirebaseAdminDb();
+      if (adminDb) {
+        const snap = await adminDb.collection('users').doc(session.userId).get();
+        if (!snap.exists) return null;
+        const data = snap.data() as { role?: UserRole; isActive?: boolean };
+        if (data.isActive === false || data.role !== 'super_admin') return null;
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  return session;
+}
+
 export async function setQrSessionCookie(session: VerifiedQrSession): Promise<void> {
   const token = signPayload<VerifiedQrSession>(session, QR_SESSION_MAX_AGE);
   const jar = await cookies();

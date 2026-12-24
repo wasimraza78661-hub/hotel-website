@@ -50,6 +50,7 @@ const NAV = [
   { href: '/admin/qr-codes', label: 'QR Studio', icon: QrCode },
   { href: '/admin/menu', label: 'Food Menu', icon: UtensilsCrossed },
   { href: '/admin/customers', label: 'Customers', icon: Users },
+  { href: '/admin/roles', label: 'Roles & Team', icon: ShieldCheck, superAdminOnly: true },
   { href: '/admin/gallery', label: 'Gallery', icon: Images },
   { href: '/admin/payments', label: 'Payments', icon: CreditCard },
   { href: '/admin/reports', label: 'Reports', icon: BarChart3 },
@@ -242,6 +243,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }
 
   const unreadCount = alerts.filter((a) => !a.isRead).length;
+  const visibleNav = NAV.filter((item) => !item.superAdminOnly || user?.role === 'super_admin');
 
   const markAllRead = async () => {
     await fetch('/api/notifications', {
@@ -266,7 +268,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-1">
-          {NAV.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
             const active =
               item.href === '/admin'
@@ -326,7 +328,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
             <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-              {NAV.map((item) => {
+              {visibleNav.map((item) => {
                 const Icon = item.icon;
                 const active =
                   item.href === '/admin'
